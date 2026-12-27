@@ -28,18 +28,33 @@ jobs:
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
+          rm -f debug.keystore
+          decoded=false
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
-            echo "Decoded debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
-          elif [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "Decoded debug.keystore from debug.keystore.base64"
-          elif [ ! -f debug.keystore ]; then
+            if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore 2>/dev/null \
+              && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "Decoded valid debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+              decoded=true
+            else
+              rm -f debug.keystore
+              echo "::warning::DEBUG_KEYSTORE_BASE64 secret is invalid or corrupted (must be exact single-line base64 of a keystore with alias androiddebugkey and password android). Falling back."
+            fi
+          fi
+          if [ "$decoded" = false ] && [ -f debug.keystore.base64 ]; then
+            if tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null \
+              && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "Decoded valid debug.keystore from debug.keystore.base64"
+              decoded=true
+            else
+              rm -f debug.keystore
+            fi
+          fi
+          if [ "$decoded" = false ]; then
             keytool -genkeypair -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            echo "::warning::debug.keystore.base64 not found; generated a temporary debug keystore. Google Sign-In requires the registered SHA-1 keystore (add DEBUG_KEYSTORE_BASE64 secret)."
+            echo "::warning::Using a temporary debug keystore. Google Sign-In requires the registered SHA-1 keystore."
           fi
 
       - name: Prepare Firebase config
@@ -48,7 +63,12 @@ jobs:
         run: |
           if [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "Wrote app/google-services.json from GOOGLE_SERVICES_JSON secret"
+            if python3 -m json.tool app/google-services.json >/dev/null 2>&1; then
+              echo "Wrote valid app/google-services.json from GOOGLE_SERVICES_JSON secret"
+            else
+              rm -f app/google-services.json
+              echo "::warning::GOOGLE_SERVICES_JSON secret is not valid JSON. Re-paste the exact contents of app/google-services.json."
+            fi
           elif [ ! -s app/google-services.json ]; then
             echo "::warning::app/google-services.json is missing. Add app/google-services.json to the repo or set the GOOGLE_SERVICES_JSON secret so Firebase and Google Sign-In work at runtime."
           fi
