@@ -22,9 +22,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Stop
@@ -37,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +75,7 @@ import com.example.R
 import com.example.core.VoiceTeacherEngine
 import com.example.core.attemptAutoSignIn
 import com.example.core.buildWelcomeMessage
+import com.example.core.getAppSigningSha1
 import com.example.core.onGoogleSignInClicked
 import com.example.core.openCreateGoogleAccount
 import com.example.data.AppSettings
@@ -88,6 +94,9 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showShaHelp by remember { mutableStateOf(false) }
+    var copiedSha by remember { mutableStateOf(false) }
+    val appSha1 = remember(context) { getAppSigningSha1(context) }
 
     val isPreview = LocalInspectionMode.current
     val voiceEngine = remember(context, isPreview) {
@@ -323,18 +332,46 @@ fun AuthScreen(
                             .fillMaxWidth()
                             .testTag("auth_error_banner")
                     ) {
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            val showCopyButton = !appSha1.isNullOrBlank() &&
+                                (errorMessage.orEmpty().contains("SHA-1", ignoreCase = true) ||
+                                    errorMessage.orEmpty().contains("fingerprint", ignoreCase = true) ||
+                                    errorMessage.orEmpty().contains("28444"))
+                            if (showCopyButton && appSha1 != null) {
+                                TextButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("App SHA-1", appSha1))
+                                        copiedSha = true
+                                    },
+                                    modifier = Modifier.testTag("auth_copy_sha1_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (copiedSha) "SHA-1 Copied!" else "Copy SHA-1")
+                                }
+                            }
+                        }
                     }
                 }
 
                 Button(
                     onClick = {
                         errorMessage = null
+                        copiedSha = false
+                        voiceEngine?.stop()
                         isLoading = true
                         onGoogleSignInClicked(
                             context = context,
@@ -418,6 +455,62 @@ fun AuthScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.62f)
                 )
+
+                if (!appSha1.isNullOrBlank()) {
+                    TextButton(
+                        onClick = { showShaHelp = !showShaHelp },
+                        modifier = Modifier.testTag("auth_trouble_signing_in_button")
+                    ) {
+                        Text(
+                            text = if (showShaHelp) "Hide signing key (SHA-1)" else "Trouble signing in? View APK SHA-1",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SignalTeal
+                        )
+                    }
+                    if (showShaHelp) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Add this SHA-1 in Firebase Console → Project Settings → Your Android app:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.78f)
+                                )
+                                Text(
+                                    text = appSha1,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SignalTeal
+                                )
+                                TextButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("App SHA-1", appSha1))
+                                        copiedSha = true
+                                    },
+                                    modifier = Modifier.testTag("auth_help_copy_sha1_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (copiedSha) "SHA-1 Copied!" else "Copy SHA-1",
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

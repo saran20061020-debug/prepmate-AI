@@ -5,9 +5,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import java.security.MessageDigest
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -144,12 +147,15 @@ fun onGoogleSignInClicked(
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             val msg = e.message.orEmpty()
             val isRealError = msg.contains("28444") ||
+                msg.contains("16:") ||
+                msg.contains("10:") ||
                 msg.contains("developer", ignoreCase = true) ||
                 msg.contains("misconfig", ignoreCase = true) ||
                 msg.contains("reauth", ignoreCase = true) ||
-                msg.contains("network", ignoreCase = true)
+                msg.contains("network", ignoreCase = true) ||
+                msg.contains("firebase", ignoreCase = true)
             if (isRealError) {
-                onAuthError(mapGoogleSignInError(msg))
+                onAuthError(mapGoogleSignInError(msg, context))
             } else {
                 onAuthCancelled()
             }
@@ -158,26 +164,60 @@ fun onGoogleSignInClicked(
             onAuthError("No Google account found on this device. Tap 'Create a Google Account' below or add one in device Settings.")
         } catch (e: GetCredentialException) {
             Log.e("Auth", "Credential Manager error: ${e.type} - ${e.message}", e)
-            onAuthError(mapGoogleSignInError(e.message ?: e.localizedMessage.orEmpty()))
+            onAuthError(mapGoogleSignInError(e.message ?: e.localizedMessage.orEmpty(), context))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(mapGoogleSignInError(e.localizedMessage.orEmpty()))
+            onAuthError(mapGoogleSignInError(e.localizedMessage.orEmpty(), context))
         }
     }
 }
 
-private fun mapGoogleSignInError(rawMessage: String): String = when {
-    rawMessage.contains("28444") ||
-        rawMessage.contains("developer", ignoreCase = true) ||
-        rawMessage.contains("sha", ignoreCase = true) ||
-        rawMessage.contains("10:", ignoreCase = true) ->
-        "Google Sign-In blocked by SHA-1 mismatch. Register this APK's SHA-1 fingerprint in Firebase Console (or sign the APK with the registered debug keystore)."
-    rawMessage.contains("network", ignoreCase = true) ->
-        "Network error during Google Sign-In. Check your internet connection and try again."
-    rawMessage.isNotBlank() -> rawMessage
-    else -> "Sign-in failed. Please try again."
+private fun mapGoogleSignInError(rawMessage: String, context: Context): String {
+    val sha1 = getAppSigningSha1(context)
+    val shaHint = if (!sha1.isNullOrBlank()) "\n\nThis APK's SHA-1: $sha1" else ""
+    return when {
+        rawMessage.contains("28444") ||
+            rawMessage.contains("16:") ||
+            rawMessage.contains("10:") ||
+            rawMessage.contains("developer", ignoreCase = true) ||
+            rawMessage.contains("misconfig", ignoreCase = true) ||
+            rawMessage.contains("reauth", ignoreCase = true) ||
+            rawMessage.contains("sha", ignoreCase = true) ->
+            "Google Sign-In blocked by SHA-1 mismatch. Add this APK's SHA-1 fingerprint in Firebase Console → Project Settings → Your Android app.$shaHint"
+        rawMessage.contains("network", ignoreCase = true) ->
+            "Network error during Google Sign-In. Check your internet connection and try again."
+        rawMessage.isNotBlank() -> rawMessage
+        else -> "Sign-in failed. Please try again.$shaHint"
+    }
+}
+
+@Suppress("DEPRECATION")
+fun getAppSigningSha1(context: Context): String? {
+    return try {
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo ?: return null
+            val sig = if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners.firstOrNull()
+            } else {
+                signingInfo.signingCertificateHistory.firstOrNull()
+            }
+            sig?.toByteArray()
+        } else {
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
+            info.signatures?.firstOrNull()?.toByteArray()
+        } ?: return null
+
+        val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+        digest.joinToString(":") { byte -> "%02X".format(byte) }
+    } catch (e: Exception) {
+        Log.w("Auth", "Could not read APK signing SHA-1", e)
+        null
+    }
 }
 
 fun signOut(
