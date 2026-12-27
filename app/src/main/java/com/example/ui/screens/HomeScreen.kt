@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
@@ -82,6 +84,8 @@ fun HomeScreen(
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenVoiceTutor: () -> Unit,
+    isVoiceMuted: Boolean = false,
+    onToggleVoiceMute: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val readiness = remember(records) { PrepMateViewModel.computeReadinessScore(records) }
@@ -118,6 +122,19 @@ fun HomeScreen(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onToggleVoiceMute,
+                        modifier = Modifier.testTag("home_mute_voice_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isVoiceMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = stringResource(
+                                if (isVoiceMuted) R.string.cd_unmute_voice else R.string.cd_mute_voice
+                            ),
+                            tint = if (isVoiceMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier.testTag("home_settings_button")

@@ -4,6 +4,7 @@ import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.example.data.VoiceLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +20,9 @@ class VoiceTeacherEngine(context: Context) {
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    private val _isMuted = MutableStateFlow(false)
+    val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
     private val _speechRate = MutableStateFlow(1.0f)
     val speechRate: StateFlow<Float> = _speechRate.asStateFlow()
@@ -67,7 +71,7 @@ class VoiceTeacherEngine(context: Context) {
                     _isReady.value = true
                     val queued = pendingSpeech
                     pendingSpeech = null
-                    if (!queued.isNullOrBlank()) {
+                    if (!queued.isNullOrBlank() && !_isMuted.value) {
                         speak(queued)
                     }
                 } else {
@@ -113,7 +117,15 @@ class VoiceTeacherEngine(context: Context) {
         tts?.setPitch(clamped)
     }
 
+    fun setMuted(muted: Boolean) {
+        _isMuted.value = muted
+        if (muted) {
+            stop()
+        }
+    }
+
     fun speak(rawText: String) {
+        if (_isMuted.value) return
         val cleanText = cleanForSpeech(rawText)
         if (cleanText.isBlank()) return
         val engine = tts
@@ -182,5 +194,50 @@ class VoiceTeacherEngine(context: Context) {
         }
         if (remaining.isNotEmpty()) result.add(remaining)
         return result
+    }
+}
+
+fun buildWelcomeMessage(language: VoiceLanguage): String = when (language) {
+    VoiceLanguage.TANGLISH ->
+        "Vanakkam! PrepMate AI-ku welcome. Interviews, aptitude tests, matrum mock rounds-ku naan unga personal AI coach. Continue with Google tap panni start pannunga!"
+    VoiceLanguage.TA_IN ->
+        "வணக்கம்! பிரெப்மேட் ஏஐ-க்கு வரவேற்கிறோம். நேர்காணல்கள் மற்றும் திறனறிவு பயிற்சிக்கான உங்கள் தனிப்பட்ட AI வழிகாட்டி நான். தொடங்க Google மூலம் உள்நுழையுங்கள்."
+    VoiceLanguage.HI_IN ->
+        "नमस्ते! PrepMate AI में आपका स्वागत है। मैं इंटरव्यू, एप्टीट्यूड और मॉक राउंड्स के लिए आपका पर्सनल AI कोच हूँ। शुरू करने के लिए Google से साइन इन करें।"
+    VoiceLanguage.TE_IN ->
+        "నమస్కారం! PrepMate AI కి స్వాగతం. ఇంటర్వ్యూలు మరియు ఆప్టిట్యూడ్ ప్రాక్టీస్ కోసం నేను మీ వ్యక్తిగత AI కోచ్‌ని. ప్రారంభించడానికి Google తో సైన్ ఇన్ చేయండి."
+    VoiceLanguage.ML_IN ->
+        "നമസ്കാരം! PrepMate AI-ലേക്ക് സ്വാഗതം. ഇന്റർവ്യൂകൾക്കും ആപ്റ്റിറ്റ്യൂഡ് പരിശീലനത്തിനും ഞാൻ നിങ്ങളുടെ AI കോച്ചാണ്. ആരംഭിക്കാൻ Google ഉപയോഗിച്ച് സൈൻ ഇൻ ചെയ്യുക."
+    VoiceLanguage.KN_IN ->
+        "ನಮಸ್ಕಾರ! PrepMate AI ಗೆ ಸ್ವಾಗತ. ಸಂದರ್ಶನಗಳು ಮತ್ತು ಆಪ್ಟಿಟ್ಯೂಡ್ ಅಭ್ಯಾಸಕ್ಕಾಗಿ ನಾನು ನಿಮ್ಮ ವೈಯಕ್ತಿಕ AI ಕೋಚ್. ಪ್ರಾರಂಭಿಸಲು Google ಮೂಲಕ ಸೈನ್ ಇನ್ ಮಾಡಿ."
+    VoiceLanguage.ES_ES ->
+        "¡Bienvenido a PrepMate AI! Soy tu coach personal para entrevistas, pruebas de aptitud y simulacros. Inicia sesión con Google para comenzar."
+    VoiceLanguage.FR_FR ->
+        "Bienvenue sur PrepMate AI ! Je suis votre coach personnel pour vos entretiens, tests d'aptitude et simulations. Connectez-vous avec Google pour commencer."
+    VoiceLanguage.EN_US, VoiceLanguage.EN_IN, VoiceLanguage.EN_GB ->
+        "Welcome to PrepMate AI! Your personal coach for technical interviews, timed aptitude drills, and voice-driven mock rounds. Sign in with Google to get started."
+}
+
+fun buildWelcomeBackMessage(displayName: String, language: VoiceLanguage): String {
+    val firstName = displayName.trim().substringBefore(" ").ifBlank { "there" }
+    return when (language) {
+        VoiceLanguage.TANGLISH ->
+            "Welcome back, $firstName! Innaiku placement prep-ah kalakalam. Ready-a?"
+        VoiceLanguage.TA_IN ->
+            "மீண்டும் வருக, $firstName! இன்றைய பயிற்சியை தொடங்கலாம்."
+        VoiceLanguage.HI_IN ->
+            "वापस स्वागत है, $firstName! चलिए आज की तैयारी शुरू करते हैं।"
+        VoiceLanguage.TE_IN ->
+            "మళ్లీ స్వాగతం, $firstName! ఈరోజు ప్రాక్టీస్ ప్రారంభిద్దాం."
+        VoiceLanguage.ML_IN ->
+            "വീണ്ടും സ്വാഗതം, $firstName! ഇന്നത്തെ പരിശീലനം ആരംഭിക്കാം."
+        VoiceLanguage.KN_IN ->
+            "ಮತ್ತೆ ಸ್ವಾಗತ, $firstName! ಇಂದಿನ ಅಭ್ಯಾಸ ಪ್ರಾರಂಭಿಸೋಣ."
+        VoiceLanguage.ES_ES ->
+            "¡Bienvenido de nuevo, $firstName! Vamos a prepararnos hoy."
+        VoiceLanguage.FR_FR ->
+            "Bon retour, $firstName ! Commençons votre préparation aujourd'hui."
+        VoiceLanguage.EN_US, VoiceLanguage.EN_IN, VoiceLanguage.EN_GB ->
+            "Welcome back, $firstName! Let's ace your placement prep today."
     }
 }

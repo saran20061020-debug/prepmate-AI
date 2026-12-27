@@ -86,6 +86,7 @@ fun SettingsScreen(
     onSpeechRateChange: (Float) -> Unit,
     onVoicePitchChange: (Float) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
+    onToggleMute: (Boolean) -> Unit = {},
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleCoachLanguage: (Boolean) -> Unit,
     onToggleAutoReadCoach: (Boolean) -> Unit,
@@ -271,6 +272,14 @@ fun SettingsScreen(
                     }
 
                     SettingsSwitchRow(
+                        title = "Mute all voice",
+                        subtitle = "Silence welcome greetings, lessons, mock questions, and coach replies",
+                        checked = settings.isVoiceMuted,
+                        onCheckedChange = onToggleMute,
+                        testTag = "settings_mute_voice_switch"
+                    )
+
+                    SettingsSwitchRow(
                         title = "Auto-speak voice lessons",
                         subtitle = "Read each AI Voice Teacher lesson aloud automatically",
                         checked = settings.autoSpeakLessons,
@@ -307,6 +316,7 @@ fun SettingsScreen(
                     ) {
                         Button(
                             onClick = { onTestVoice(samplePhraseFor(settings.voiceLanguage)) },
+                            enabled = !settings.isVoiceMuted,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = SignalTeal,
@@ -323,7 +333,10 @@ fun SettingsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Test Voice", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (settings.isVoiceMuted) "Voice Muted" else "Test Voice",
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         if (isSpeaking) {
                             OutlinedButton(

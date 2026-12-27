@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -20,34 +18,33 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,58 +59,57 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.VoiceTeacherEngine
 import com.example.core.attemptAutoSignIn
-import com.example.core.completePhoneSignIn
-import com.example.core.normalizePhoneNumber
+import com.example.core.buildWelcomeMessage
 import com.example.core.onGoogleSignInClicked
-import com.example.core.startPhoneVerification
-import com.example.core.validateDisplayName
-import com.example.core.validateOtpCode
+import com.example.core.openCreateGoogleAccount
+import com.example.data.AppSettings
 import com.example.ui.theme.HeroNavy
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalTeal
-import com.google.firebase.auth.PhoneAuthProvider
-import kotlinx.coroutines.delay
-
-private enum class AuthMode {
-    SIGN_IN,
-    CREATE_ACCOUNT
-}
 
 @Composable
 fun AuthScreen(
-    onPendingDisplayName: (String?) -> Unit = {},
+    settings: AppSettings = AppSettings(),
+    onToggleMute: (Boolean) -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-
-    var authMode by remember { mutableStateOf(AuthMode.SIGN_IN) }
-    var fullName by remember { mutableStateOf("") }
-    var countryCode by remember { mutableStateOf("+91") }
-    var phoneInput by remember { mutableStateOf("") }
-    var otpInput by remember { mutableStateOf("") }
-    var sentPhoneE164 by remember { mutableStateOf<String?>(null) }
-    var verificationId by remember { mutableStateOf<String?>(null) }
-    var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
-    var resendCooldown by remember { mutableIntStateOf(0) }
-
-    var isPhoneLoading by remember { mutableStateOf(false) }
-    var isGoogleLoading by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
 
-    val anyLoading = isPhoneLoading || isGoogleLoading
-    val otpSent = verificationId != null
-    val otpSentPrefix = stringResource(R.string.auth_otp_sent_prefix)
+    val isPreview = LocalInspectionMode.current
+    val voiceEngine = remember(context, isPreview) {
+        if (isPreview) null else VoiceTeacherEngine(context)
+    }
+    DisposableEffect(voiceEngine) {
+        onDispose { voiceEngine?.release() }
+    }
+    val isWelcomeSpeaking by (voiceEngine?.isSpeaking?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) })
+    var hasPlayedWelcome by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(voiceEngine, settings.voiceLanguage.code, settings.speechRate, settings.voicePitch, settings.isVoiceMuted) {
+        voiceEngine?.setLanguage(settings.voiceLanguage.code)
+        voiceEngine?.setSpeechRate(settings.speechRate)
+        voiceEngine?.setPitch(settings.voicePitch)
+        voiceEngine?.setMuted(settings.isVoiceMuted)
+    }
+
+    LaunchedEffect(voiceEngine, settings.isVoiceMuted) {
+        if (voiceEngine != null && !hasPlayedWelcome && !settings.isVoiceMuted) {
+            hasPlayedWelcome = true
+            voiceEngine.speak(buildWelcomeMessage(settings.voiceLanguage))
+        }
+    }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -125,118 +121,7 @@ fun AuthScreen(
         )
     }
 
-    LaunchedEffect(resendCooldown) {
-        if (resendCooldown > 0) {
-            delay(1000L)
-            resendCooldown -= 1
-        }
-    }
-
-    fun sendOtp(isResend: Boolean) {
-        errorMessage = null
-        statusMessage = null
-        val nameToUse = if (authMode == AuthMode.CREATE_ACCOUNT) {
-            validateDisplayName(fullName) ?: run {
-                errorMessage = "Please enter your full name (1–80 characters)."
-                return
-            }
-        } else {
-            null
-        }
-        val e164 = if (isResend && sentPhoneE164 != null) {
-            sentPhoneE164!!
-        } else {
-            normalizePhoneNumber(countryCode, phoneInput) ?: run {
-                errorMessage = "Enter a valid phone number with country code (e.g., +91 9876543210)."
-                return
-            }
-        }
-
-        onPendingDisplayName(nameToUse)
-        isPhoneLoading = true
-        startPhoneVerification(
-            context = context,
-            e164PhoneNumber = e164,
-            resendToken = if (isResend) resendToken else null,
-            onCodeSent = { vId, token ->
-                isPhoneLoading = false
-                verificationId = vId
-                resendToken = token
-                sentPhoneE164 = e164
-                resendCooldown = 30
-                statusMessage = "$otpSentPrefix $e164"
-            },
-            onAutoVerified = { credential ->
-                completePhoneSignIn(
-                    credential = credential,
-                    displayNameForNewAccount = nameToUse,
-                    onAuthSuccess = {
-                        isPhoneLoading = false
-                        onAuthSuccess()
-                    },
-                    onAuthError = { msg ->
-                        isPhoneLoading = false
-                        onPendingDisplayName(null)
-                        errorMessage = msg
-                    },
-                    scope = scope
-                )
-            },
-            onError = { msg ->
-                isPhoneLoading = false
-                onPendingDisplayName(null)
-                errorMessage = msg
-            }
-        )
-    }
-
-    fun verifyOtp() {
-        errorMessage = null
-        val vId = verificationId ?: run {
-            errorMessage = "Please request an OTP code first."
-            return
-        }
-        val code = validateOtpCode(otpInput) ?: run {
-            errorMessage = "Enter the 6-digit OTP code from your SMS."
-            return
-        }
-        val nameToUse = if (authMode == AuthMode.CREATE_ACCOUNT) validateDisplayName(fullName) else null
-        onPendingDisplayName(nameToUse)
-        isPhoneLoading = true
-        val credential = PhoneAuthProvider.getCredential(vId, code)
-        completePhoneSignIn(
-            credential = credential,
-            displayNameForNewAccount = nameToUse,
-            onAuthSuccess = {
-                isPhoneLoading = false
-                onAuthSuccess()
-            },
-            onAuthError = { msg ->
-                isPhoneLoading = false
-                onPendingDisplayName(null)
-                errorMessage = msg
-            },
-            scope = scope
-        )
-    }
-
-    val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_auth_hero) else null
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = SignalTeal,
-        unfocusedBorderColor = Color.White.copy(alpha = 0.28f),
-        focusedLabelColor = SignalTeal,
-        unfocusedLabelColor = Color.White.copy(alpha = 0.72f),
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
-        cursorColor = SignalTeal,
-        focusedLeadingIconColor = SignalTeal,
-        unfocusedLeadingIconColor = Color.White.copy(alpha = 0.65f),
-        focusedPlaceholderColor = Color.White.copy(alpha = 0.4f),
-        unfocusedPlaceholderColor = Color.White.copy(alpha = 0.4f),
-        disabledTextColor = Color.White.copy(alpha = 0.6f),
-        disabledBorderColor = Color.White.copy(alpha = 0.16f),
-        disabledLabelColor = Color.White.copy(alpha = 0.45f)
-    )
+    val previewHero = if (isPreview) painterResource(R.drawable.img_auth_hero) else null
 
     Box(
         modifier = Modifier
@@ -246,8 +131,7 @@ fun AuthScreen(
                     colors = listOf(HeroNavy, Color(0xFF152850), HeroNavy)
                 )
             )
-            .safeDrawingPadding()
-            .imePadding(),
+            .safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -255,426 +139,273 @@ fun AuthScreen(
                 .widthIn(max = 520.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Surface(
-                color = SignalTeal.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(
-                    text = "PLACEMENT STUDIO",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SignalTeal,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "PrepMate AI",
-                    style = MaterialTheme.typography.displayLarge,
-                    color = Color.White
-                )
-                Text(
-                    text = "Your personal coach for technical interviews, timed aptitude tests, and voice-driven mock rounds.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.80f)
-                )
-            }
-
-            AsyncImage(
-                model = R.drawable.img_auth_hero,
-                contentDescription = stringResource(R.string.cd_auth_hero),
-                placeholder = previewHero,
-                error = previewHero,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 7.4f)
-                    .clip(RoundedCornerShape(18.dp))
-            )
-
-            // Main Auth Card (Sign In / Create Account with Phone OTP + Google)
-            Surface(
-                color = Color.White.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AuthModeSelector(
-                        selectedMode = authMode,
-                        enabled = !anyLoading,
-                        onSelectMode = { mode ->
-                            if (authMode != mode) {
-                                authMode = mode
-                                errorMessage = null
-                                statusMessage = null
-                                verificationId = null
-                                otpInput = ""
-                                resendCooldown = 0
-                                onPendingDisplayName(null)
-                            }
-                        }
-                    )
-
-                    AnimatedVisibility(visible = authMode == AuthMode.CREATE_ACCOUNT) {
-                        OutlinedTextField(
-                            value = fullName,
-                            onValueChange = { if (it.length <= 80) fullName = it },
-                            label = { Text(stringResource(R.string.auth_full_name_label)) },
-                            placeholder = { Text(stringResource(R.string.auth_full_name_hint)) },
-                            leadingIcon = {
-                                Icon(Icons.Filled.Person, contentDescription = null)
-                            },
-                            singleLine = true,
-                            enabled = !anyLoading && !otpSent,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = fieldColors,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_name_input")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = SignalTeal.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        OutlinedTextField(
-                            value = countryCode,
-                            onValueChange = { raw ->
-                                val sanitized = raw.filter { it.isDigit() || it == '+' }.take(5)
-                                countryCode = if (sanitized.isEmpty() || sanitized.startsWith("+")) sanitized else "+$sanitized"
-                            },
-                            label = { Text(stringResource(R.string.auth_country_code_label)) },
-                            singleLine = true,
-                            enabled = !anyLoading && !otpSent,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = fieldColors,
-                            modifier = Modifier
-                                .width(92.dp)
-                                .testTag("auth_country_code_input")
-                        )
-                        OutlinedTextField(
-                            value = phoneInput,
-                            onValueChange = { raw ->
-                                phoneInput = raw.filter { it.isDigit() || it == ' ' || it == '-' || it == '+' }.take(16)
-                            },
-                            label = { Text(stringResource(R.string.auth_phone_label)) },
-                            placeholder = { Text(stringResource(R.string.auth_phone_hint)) },
-                            leadingIcon = {
-                                Icon(Icons.Filled.Phone, contentDescription = null)
-                            },
-                            singleLine = true,
-                            enabled = !anyLoading && !otpSent,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = fieldColors,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("auth_phone_input")
-                        )
-                    }
-
-                    AnimatedVisibility(visible = otpSent) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = statusMessage ?: "$otpSentPrefix ${sentPhoneE164.orEmpty()}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SignalTeal,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = {
-                                        verificationId = null
-                                        otpInput = ""
-                                        statusMessage = null
-                                        errorMessage = null
-                                        resendCooldown = 0
-                                    },
-                                    enabled = !anyLoading,
-                                    modifier = Modifier.testTag("auth_change_number_button")
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.auth_change_number),
-                                        color = Color.White.copy(alpha = 0.85f)
-                                    )
-                                }
-                            }
-
-                            OutlinedTextField(
-                                value = otpInput,
-                                onValueChange = { raw -> otpInput = raw.filter { it.isDigit() }.take(6) },
-                                label = { Text(stringResource(R.string.auth_otp_label)) },
-                                leadingIcon = {
-                                    Icon(Icons.Filled.Pin, contentDescription = null)
-                                },
-                                singleLine = true,
-                                enabled = !anyLoading,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = fieldColors,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_otp_input")
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(
-                                    onClick = { sendOtp(isResend = true) },
-                                    enabled = !anyLoading && resendCooldown == 0,
-                                    modifier = Modifier.testTag("auth_resend_otp_button")
-                                ) {
-                                    val resendLabel = if (resendCooldown > 0) {
-                                        "${stringResource(R.string.auth_resend_otp)} (${resendCooldown}s)"
-                                    } else {
-                                        stringResource(R.string.auth_resend_otp)
-                                    }
-                                    Text(
-                                        text = resendLabel,
-                                        color = if (resendCooldown > 0) Color.White.copy(alpha = 0.48f) else SignalTeal
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (!errorMessage.isNullOrBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_error_banner")
-                        ) {
-                            Text(
-                                text = errorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-
-                    Button(
-                        onClick = { if (otpSent) verifyOtp() else sendOtp(isResend = false) },
-                        enabled = !anyLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SignalTeal,
-                            contentColor = HeroNavy
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag(if (otpSent) "auth_verify_otp_button" else "auth_send_otp_button")
-                    ) {
-                        if (isPhoneLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = HeroNavy,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            val labelRes = when {
-                                !otpSent -> R.string.auth_send_otp
-                                authMode == AuthMode.CREATE_ACCOUNT -> R.string.auth_verify_and_create
-                                else -> R.string.auth_verify_and_sign_in
-                            }
-                            Text(
-                                text = stringResource(labelRes),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            color = Color.White.copy(alpha = 0.2f)
-                        )
                         Text(
-                            text = stringResource(R.string.auth_or_divider),
+                            text = "PLACEMENT STUDIO",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.65f)
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            color = Color.White.copy(alpha = 0.2f)
+                            color = SignalTeal,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
 
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            statusMessage = null
-                            onPendingDisplayName(null)
-                            isGoogleLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isGoogleLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isGoogleLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = { isGoogleLoading = false }
-                            )
-                        },
-                        enabled = !anyLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = HeroNavy
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("google_sign_in_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (isGoogleLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = HeroNavy,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
+                        Surface(
+                            onClick = {
+                                if (settings.isVoiceMuted) {
+                                    onToggleMute(false)
+                                    voiceEngine?.setMuted(false)
+                                    voiceEngine?.speak(buildWelcomeMessage(settings.voiceLanguage))
+                                } else if (isWelcomeSpeaking) {
+                                    voiceEngine?.stop()
+                                } else {
+                                    voiceEngine?.speak(buildWelcomeMessage(settings.voiceLanguage))
+                                }
+                            },
+                            color = when {
+                                settings.isVoiceMuted -> Color.White.copy(alpha = 0.08f)
+                                isWelcomeSpeaking -> SignalTeal.copy(alpha = 0.24f)
+                                else -> Color.White.copy(alpha = 0.12f)
+                            },
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("auth_welcome_voice_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        settings.isVoiceMuted -> Icons.AutoMirrored.Filled.VolumeOff
+                                        isWelcomeSpeaking -> Icons.Filled.Stop
+                                        else -> Icons.AutoMirrored.Filled.VolumeUp
+                                    },
+                                    contentDescription = stringResource(
+                                        when {
+                                            settings.isVoiceMuted -> R.string.cd_unmute_voice
+                                            isWelcomeSpeaking -> R.string.cd_stop_welcome_voice
+                                            else -> R.string.cd_play_welcome_voice
+                                        }
+                                    ),
+                                    tint = when {
+                                        settings.isVoiceMuted -> Color.White.copy(alpha = 0.65f)
+                                        isWelcomeSpeaking -> SignalTeal
+                                        else -> Color.White
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(
+                                        when {
+                                            settings.isVoiceMuted -> R.string.voice_muted_label
+                                            isWelcomeSpeaking -> R.string.welcome_voice_playing
+                                            else -> R.string.welcome_voice_label
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = when {
+                                        settings.isVoiceMuted -> Color.White.copy(alpha = 0.65f)
+                                        isWelcomeSpeaking -> SignalTeal
+                                        else -> Color.White
+                                    }
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = {
+                                val nextMuted = !settings.isVoiceMuted
+                                onToggleMute(nextMuted)
+                                voiceEngine?.setMuted(nextMuted)
+                            },
+                            modifier = Modifier.testTag("auth_mute_voice_button")
+                        ) {
                             Icon(
-                                imageVector = Icons.Filled.AccountCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.sign_in_with_google),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                imageVector = if (settings.isVoiceMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = stringResource(
+                                    if (settings.isVoiceMuted) R.string.cd_unmute_voice else R.string.cd_mute_voice
+                                ),
+                                tint = if (settings.isVoiceMuted) SignalAmber else Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                 }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "PrepMate AI",
+                        style = MaterialTheme.typography.displayLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Your personal coach for technical interviews, timed aptitude tests, and voice-driven mock rounds.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White.copy(alpha = 0.80f)
+                    )
+                }
+
+                AsyncImage(
+                    model = R.drawable.img_auth_hero,
+                    contentDescription = stringResource(R.string.cd_auth_hero),
+                    placeholder = previewHero,
+                    error = previewHero,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(20.dp))
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FeatureLine(
+                        icon = Icons.Filled.RecordVoiceOver,
+                        tint = SignalTeal,
+                        title = "AI Mock Interviews",
+                        subtitle = "Live follow-up questions with rubric scoring"
+                    )
+                    FeatureLine(
+                        icon = Icons.Filled.Calculate,
+                        tint = SignalAmber,
+                        title = "Timed Aptitude Drills",
+                        subtitle = "Quantitative, logical & verbal shortcut tricks"
+                    )
+                    FeatureLine(
+                        icon = Icons.Filled.AutoAwesome,
+                        tint = Color(0xFF60A5FA),
+                        title = "Curated Q&A Bank + Coach",
+                        subtitle = "Java, Python, C, SQL, React, JS & HR topics"
+                    )
+                }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FeatureLine(
-                    icon = Icons.Filled.RecordVoiceOver,
-                    tint = SignalTeal,
-                    title = "AI Mock Interviews",
-                    subtitle = "Live follow-up questions with rubric scoring"
-                )
-                FeatureLine(
-                    icon = Icons.Filled.Calculate,
-                    tint = SignalAmber,
-                    title = "Timed Aptitude Drills",
-                    subtitle = "Quantitative, logical & verbal shortcut tricks"
-                )
-                FeatureLine(
-                    icon = Icons.Filled.AutoAwesome,
-                    tint = Color(0xFF60A5FA),
-                    title = "Curated Q&A Bank + Coach",
-                    subtitle = "Java, Python, C, SQL, React, JS & HR topics"
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_error_banner")
+                    ) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        errorMessage = null
+                        isLoading = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = {
+                                isLoading = false
+                                onAuthSuccess()
+                            },
+                            onAuthError = { msg ->
+                                isLoading = false
+                                errorMessage = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = { isLoading = false }
+                        )
+                    },
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = HeroNavy
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("google_sign_in_button")
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = HeroNavy,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.AccountCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.sign_in_with_google),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        errorMessage = null
+                        val opened = openCreateGoogleAccount(context)
+                        if (!opened) {
+                            errorMessage = "Couldn't open Google account setup on this device."
+                        }
+                    },
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("create_google_account_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PersonAdd,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.create_google_account),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+
+                Text(
+                    text = "Sign in with Google or create a new Google account to sync your streaks, bookmarks, scores, and AI coaching history.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.62f)
                 )
             }
-
-            Text(
-                text = stringResource(R.string.auth_footer_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.62f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun AuthModeSelector(
-    selectedMode: AuthMode,
-    enabled: Boolean,
-    onSelectMode: (AuthMode) -> Unit
-) {
-    Surface(
-        color = HeroNavy.copy(alpha = 0.65f),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            AuthModeTab(
-                label = stringResource(R.string.auth_tab_sign_in),
-                selected = selectedMode == AuthMode.SIGN_IN,
-                enabled = enabled,
-                tag = "auth_tab_sign_in",
-                onClick = { onSelectMode(AuthMode.SIGN_IN) },
-                modifier = Modifier.weight(1f)
-            )
-            AuthModeTab(
-                label = stringResource(R.string.auth_tab_create_account),
-                selected = selectedMode == AuthMode.CREATE_ACCOUNT,
-                enabled = enabled,
-                tag = "auth_tab_create_account",
-                onClick = { onSelectMode(AuthMode.CREATE_ACCOUNT) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun AuthModeTab(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) SignalTeal else Color.Transparent,
-        modifier = modifier
-            .height(48.dp)
-            .testTag(tag)
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = if (selected) HeroNavy else Color.White.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -687,7 +418,7 @@ private fun FeatureLine(
     subtitle: String
 ) {
     Surface(
-        color = Color.White.copy(alpha = 0.06f),
+        color = Color.White.copy(alpha = 0.08f),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth()
     ) {

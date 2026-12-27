@@ -270,7 +270,8 @@ data class AppSettings(
     val defaultDifficulty: DifficultyFilter = DifficultyFilter.ALL,
     val keepScreenOnDuringVoice: Boolean = true,
     val hapticFeedbackEnabled: Boolean = true,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val isVoiceMuted: Boolean = false
 )
 
 class AppSettingsStore(private val context: Context) {
@@ -291,6 +292,7 @@ class AppSettingsStore(private val context: Context) {
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_during_voice")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val VOICE_MUTED = booleanPreferencesKey("voice_muted")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appSettingsDataStore.data.map { prefs ->
@@ -309,7 +311,8 @@ class AppSettingsStore(private val context: Context) {
             defaultDifficulty = DifficultyFilter.fromKey(prefs[Keys.DEFAULT_DIFFICULTY]),
             keepScreenOnDuringVoice = prefs[Keys.KEEP_SCREEN_ON] ?: true,
             hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
-            themeMode = ThemeMode.fromKey(prefs[Keys.THEME_MODE])
+            themeMode = ThemeMode.fromKey(prefs[Keys.THEME_MODE]),
+            isVoiceMuted = prefs[Keys.VOICE_MUTED] ?: false
         )
     }
 
@@ -371,6 +374,10 @@ class AppSettingsStore(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.appSettingsDataStore.edit { it[Keys.THEME_MODE] = mode.key }
+    }
+
+    suspend fun setVoiceMuted(muted: Boolean) {
+        context.appSettingsDataStore.edit { it[Keys.VOICE_MUTED] = muted }
     }
 
     suspend fun resetToDefaults() {

@@ -40,6 +40,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,6 +58,7 @@ import com.example.core.UiState
 import com.example.core.VoiceTeacherEngine
 import com.example.core.authStateFlow
 import com.example.core.configureAppCheck
+import com.example.core.buildWelcomeBackMessage
 import com.example.core.signOut
 import com.example.data.AiCoachRepository
 import com.example.data.AppSettings
@@ -129,23 +131,20 @@ private fun PrepMateRoot(
     auth: FirebaseAuth = Firebase.auth
 ) {
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    var pendingDisplayName by remember { mutableStateOf<String?>(null) }
     val user = currentUser
     if (user == null) {
+        val scope = rememberCoroutineScope()
         AuthScreen(
-            onPendingDisplayName = { name -> pendingDisplayName = name },
+            settings = settings,
+            onToggleMute = { muted -> scope.launch { settingsStore.setVoiceMuted(muted) } },
             onAuthSuccess = {}
         )
     } else {
         key(user.uid) {
-            val contactLabel = user.email?.takeIf { it.isNotBlank() } ?: user.phoneNumber
-            val resolvedName = pendingDisplayName?.takeIf { it.isNotBlank() }
-                ?: user.displayName?.takeIf { it.isNotBlank() }
-                ?: "Student"
             AuthenticatedApp(
                 currentUserId = user.uid,
-                userEmail = contactLabel,
-                initialDisplayName = resolvedName,
+                userEmail = user.email,
+                initialDisplayName = user.displayName ?: "Student",
                 settings = settings,
                 settingsStore = settingsStore
             )
@@ -205,10 +204,19 @@ private fun AuthenticatedApp(
     val ttsError by voiceEngine.error.collectAsStateWithLifecycle()
     val snackbarMsg by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
-    LaunchedEffect(settings.voiceLanguage.code, settings.speechRate, settings.voicePitch) {
+    LaunchedEffect(settings.voiceLanguage.code, settings.speechRate, settings.voicePitch, settings.isVoiceMuted) {
         voiceEngine.setLanguage(settings.voiceLanguage.code)
         voiceEngine.setSpeechRate(settings.speechRate)
         voiceEngine.setPitch(settings.voicePitch)
+        voiceEngine.setMuted(settings.isVoiceMuted)
+    }
+
+    var hasSpokenWelcomeBack by rememberSaveable(currentUserId) { mutableStateOf(false) }
+    LaunchedEffect(currentUserId, settings.autoSpeakLessons, settings.isVoiceMuted) {
+        if (!hasSpokenWelcomeBack && settings.autoSpeakLessons && !settings.isVoiceMuted) {
+            hasSpokenWelcomeBack = true
+            voiceEngine.speak(buildWelcomeBackMessage(initialDisplayName, settings.voiceLanguage))
+        }
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -247,6 +255,10 @@ private fun AuthenticatedApp(
                 onSpeechRateChange = { rate -> scope.launch { settingsStore.setSpeechRate(rate) } },
                 onVoicePitchChange = { pitch -> scope.launch { settingsStore.setVoicePitch(pitch) } },
                 onToggleAutoSpeak = { enabled -> scope.launch { settingsStore.setAutoSpeakLessons(enabled) } },
+                onToggleMute = { muted ->
+                    voiceEngine.setMuted(muted)
+                    scope.launch { settingsStore.setVoiceMuted(muted) }
+                },
                 onToggleKeepScreenOn = { enabled -> scope.launch { settingsStore.setKeepScreenOnDuringVoice(enabled) } },
                 onToggleCoachLanguage = { enabled -> scope.launch { settingsStore.setCoachUseVoiceLanguage(enabled) } },
                 onToggleAutoReadCoach = { enabled -> scope.launch { settingsStore.setAutoReadCoachReplies(enabled) } },
@@ -402,7 +414,13 @@ private fun AuthenticatedApp(
                             onNavigateToTab = { activeTab = it },
                             onOpenProfile = { showProfile = true },
                             onOpenSettings = { showSettings = true },
-                            onOpenVoiceTutor = { showVoiceTutor = true }
+                            onOpenVoiceTutor = { showVoiceTutor = true },
+                            isVoiceMuted = settings.isVoiceMuted,
+                            onToggleVoiceMute = {
+                                val nextMuted = !settings.isVoiceMuted
+                                voiceEngine.setMuted(nextMuted)
+                                scope.launch { settingsStore.setVoiceMuted(nextMuted) }
+                            }
                         )
                         "interview" -> InterviewScreen(
                             bookmarkedIds = bookmarkedIds,
