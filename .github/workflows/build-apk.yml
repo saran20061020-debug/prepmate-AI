@@ -1,0 +1,117 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Prepare debug keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Decoded debug.keystore from debug.keystore.base64"
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated temporary debug.keystore"
+          fi
+
+      - name: Ensure bundled fonts exist
+        run: |
+          mkdir -p app/src/main/res/font
+          [ -s app/src/main/res/font/space_grotesk.ttf ] || curl -fsSL "https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj7oUXskPMU.ttf" -o app/src/main/res/font/space_grotesk.ttf
+          [ -s app/src/main/res/font/plus_jakarta_sans.ttf ] || curl -fsSL "https://fonts.gstatic.com/s/plusjakartasans/v12/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_qU79TR_Q.ttf" -o app/src/main/res/font/plus_jakarta_sans.ttf
+          [ -s app/src/main/res/font/jetbrains_mono.ttf ] || curl -fsSL "https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbY2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKxTOlOQ.ttf" -o app/src/main/res/font/jetbrains_mono.ttf
+
+      - name: Ensure required drawables exist
+        run: |
+          RES_DIR="app/src/main/res/drawable"
+          mkdir -p "$RES_DIR"
+          has_res() {
+            [ -s "$RES_DIR/$1.jpg" ] || [ -s "$RES_DIR/$1.jpeg" ] || [ -s "$RES_DIR/$1.png" ] || [ -s "$RES_DIR/$1.webp" ] || [ -s "$RES_DIR/$1.xml" ]
+          }
+          if [ -s "$RES_DIR/img_ai_coach_avatar.jpg" ] && [ -f "$RES_DIR/img_ai_coach_avatar.xml" ]; then
+            rm -f "$RES_DIR/img_ai_coach_avatar.xml"
+          fi
+          if ! has_res img_home_banner; then
+            cat > "$RES_DIR/img_home_banner.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient android:angle="135" android:startColor="#0F1F3E" android:centerColor="#152850" android:endColor="#0D9488" android:type="linear" />
+          </shape>
+          EOF
+          fi
+          if ! has_res img_auth_hero; then
+            cat > "$RES_DIR/img_auth_hero.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient android:angle="135" android:startColor="#0F1F3E" android:centerColor="#1E3A5F" android:endColor="#14B8A6" android:type="linear" />
+          </shape>
+          EOF
+          fi
+          if ! has_res img_ai_coach_avatar; then
+            cat > "$RES_DIR/img_ai_coach_avatar.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <shape android:shape="oval">
+                      <gradient android:angle="135" android:startColor="#0F1F3E" android:endColor="#14B8A6" android:type="linear" />
+                  </shape>
+              </item>
+          </layer-list>
+          EOF
+          fi
+          if ! has_res img_launcher_icon_clean; then
+            cat > "$RES_DIR/img_launcher_icon_clean.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#14B8A6"
+                  android:pathData="M54,24 L78,38 L78,70 L54,84 L30,70 L30,38 Z" />
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:pathData="M45,42 L58,42 C64,42 68,46 68,51 C68,56 64,60 58,60 L51,60 L51,69 L45,69 Z M51,48 L51,54 L57,54 C60,54 62,53 62,51 C62,49 60,48 57,48 Z" />
+          </vector>
+          EOF
+          fi
+
+      - name: Accept Android SDK licenses and install SDK 37
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -d "$ANDROID_HOME/cmdline-tools" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Build Debug APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrepMate-AI-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

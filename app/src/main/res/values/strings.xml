@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">PrepMate AI</string>
+    <string name="cd_auth_hero">Career growth and interview readiness illustration</string>
+    <string name="cd_home_banner">Readiness dashboard background artwork</string>
+    <string name="cd_ai_coach_avatar">PrepMate AI coach avatar</string>
+    <string name="cd_bookmark">Toggle bookmark</string>
+    <string name="cd_voice_input">Record answer with voice</string>
+    <string name="cd_speak_question">Read question aloud</string>
+    <string name="cd_send_message">Send message</string>
+    <string name="cd_profile">Open profile and analytics</string>
+    <string name="cd_clear_chat">Clear conversation</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_delete_record">Delete practice record</string>
+    <string name="cd_close">Close</string>
+    <string name="sign_in_with_google">Continue with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_interview">Interview</string>
+    <string name="nav_aptitude">Aptitude</string>
+    <string name="nav_mock">Mock AI</string>
+    <string name="nav_coach">Coach</string>
+    <string name="cd_voice_tutor">Open AI Voice Teacher</string>
+    <string name="cd_stop_audio">Stop voice playback</string>
+    <string name="cd_replay_audio">Replay lesson aloud</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="settings_title">Settings</string>
+</resources>

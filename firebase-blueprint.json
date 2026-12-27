@@ -1,0 +1,83 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Placement prep student profile, target role, daily practice goal, and streak counters.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the profile owner." },
+        "displayName": { "type": "string", "description": "Display name shown in greetings and profile." },
+        "targetRole": { "type": "string", "description": "Target placement role (e.g., Software Engineer)." },
+        "dailyGoal": { "type": "integer", "description": "Daily target number of practice questions (1 to 50)." },
+        "currentStreak": { "type": "integer", "description": "Current consecutive days practiced." },
+        "longestStreak": { "type": "integer", "description": "Longest streak achieved." },
+        "lastPracticeDate": { "type": "string", "description": "ISO date YYYY-MM-DD of the most recent practice." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "targetRole", "dailyGoal", "currentStreak", "longestStreak", "createdAt", "updatedAt"]
+    },
+    "PracticeRecord": {
+      "title": "PracticeRecord",
+      "description": "Completed interview answer, AI mock session evaluation, or timed aptitude quiz attempt.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the record owner." },
+        "recordType": { "type": "string", "enum": ["INTERVIEW", "APTITUDE", "MOCK"], "description": "Type of practice session." },
+        "category": { "type": "string", "description": "Topic category such as Java, SQL, Quantitative, HR." },
+        "topicTitle": { "type": "string", "description": "Short human-readable summary title for the session." },
+        "score": { "type": "integer", "description": "Percentage score from 0 to 100." },
+        "totalItems": { "type": "integer", "description": "Total questions attempted (1 to 100)." },
+        "correctItems": { "type": "integer", "description": "Number of correct or strong items (0 to 100)." },
+        "durationSeconds": { "type": "integer", "description": "Duration of the session in seconds." },
+        "feedbackSummary": { "type": "string", "description": "Optional AI feedback highlight summary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Completion timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "recordType", "category", "topicTitle", "score", "totalItems", "correctItems", "durationSeconds", "createdAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Saved interview or aptitude question for quick revision.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the bookmark owner." },
+        "questionId": { "type": "string", "description": "Identifier of the bookmarked question." },
+        "questionType": { "type": "string", "enum": ["INTERVIEW", "APTITUDE"], "description": "Bank type of the question." },
+        "category": { "type": "string", "description": "Category label." },
+        "prompt": { "type": "string", "description": "Short question text preview." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Bookmark creation timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "questionId", "questionType", "category", "prompt", "createdAt"]
+    },
+    "CoachMessage": {
+      "title": "CoachMessage",
+      "description": "Saved turn in the user's AI Personal Coach conversation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the message owner." },
+        "role": { "type": "string", "enum": ["user", "model"], "description": "Sender role in the conversation." },
+        "content": { "type": "string", "description": "Message body text." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Message timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "role", "content", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated student profile and daily streak state."
+    },
+    "/users/{userId}/practiceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/PracticeRecord" },
+      "description": "Owner-isolated practice attempt logs and scores."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Owner-isolated saved questions."
+    },
+    "/users/{userId}/coachMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/CoachMessage" },
+      "description": "Owner-isolated AI Coach chat messages."
+    }
+  }
+}

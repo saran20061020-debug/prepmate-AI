@@ -1,0 +1,6 @@
+{
+  "name": "PrepMate AI",
+  "description": "Your personal AI interview, aptitude, and placement preparation coach.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
