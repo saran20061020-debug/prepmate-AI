@@ -49,7 +49,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -130,14 +133,15 @@ private fun PrepMateRoot(
     settingsStore: AppSettingsStore,
     auth: FirebaseAuth = Firebase.auth
 ) {
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val user = currentUser
+    val authFlowUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var refreshTick by remember { mutableStateOf(0) }
+    val user = remember(authFlowUser, refreshTick) { authFlowUser ?: auth.currentUser }
     if (user == null) {
         val scope = rememberCoroutineScope()
         AuthScreen(
             settings = settings,
             onToggleMute = { muted -> scope.launch { settingsStore.setVoiceMuted(muted) } },
-            onAuthSuccess = {}
+            onAuthSuccess = { refreshTick += 1 }
         )
     } else {
         key(user.uid) {
@@ -183,8 +187,18 @@ private fun AuthenticatedApp(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val voiceEngine = remember(context) { VoiceTeacherEngine(context) }
-    DisposableEffect(voiceEngine) {
-        onDispose { voiceEngine.release() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, voiceEngine) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                voiceEngine.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            voiceEngine.release()
+        }
     }
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()

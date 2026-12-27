@@ -13,6 +13,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -128,21 +130,54 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                val authResult = Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                if (authResult.user != null) {
+                    Log.d("Auth", "Google Sign-In succeeded.")
+                    onAuthSuccess()
+                } else {
+                    onAuthError("Sign-in did not return a user session. Please try again.")
+                }
             } else {
                 onAuthError("Unexpected credential type received.")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val msg = e.message.orEmpty()
+            val isRealError = msg.contains("28444") ||
+                msg.contains("developer", ignoreCase = true) ||
+                msg.contains("misconfig", ignoreCase = true) ||
+                msg.contains("reauth", ignoreCase = true) ||
+                msg.contains("network", ignoreCase = true)
+            if (isRealError) {
+                onAuthError(mapGoogleSignInError(msg))
+            } else {
+                onAuthCancelled()
+            }
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credential available: ${e.message}", e)
+            onAuthError("No Google account found on this device. Tap 'Create a Google Account' below or add one in device Settings.")
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "Credential Manager error: ${e.type} - ${e.message}", e)
+            onAuthError(mapGoogleSignInError(e.message ?: e.localizedMessage.orEmpty()))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign-in failed. Please try again.")
+            onAuthError(mapGoogleSignInError(e.localizedMessage.orEmpty()))
         }
     }
+}
+
+private fun mapGoogleSignInError(rawMessage: String): String = when {
+    rawMessage.contains("28444") ||
+        rawMessage.contains("developer", ignoreCase = true) ||
+        rawMessage.contains("sha", ignoreCase = true) ||
+        rawMessage.contains("10:", ignoreCase = true) ->
+        "Google Sign-In blocked by SHA-1 mismatch. Register this APK's SHA-1 fingerprint in Firebase Console (or sign the APK with the registered debug keystore)."
+    rawMessage.contains("network", ignoreCase = true) ->
+        "Network error during Google Sign-In. Check your internet connection and try again."
+    rawMessage.isNotBlank() -> rawMessage
+    else -> "Sign-in failed. Please try again."
 }
 
 fun signOut(

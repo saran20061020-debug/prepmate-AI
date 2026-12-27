@@ -61,6 +61,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
@@ -90,8 +93,18 @@ fun AuthScreen(
     val voiceEngine = remember(context, isPreview) {
         if (isPreview) null else VoiceTeacherEngine(context)
     }
-    DisposableEffect(voiceEngine) {
-        onDispose { voiceEngine?.release() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, voiceEngine) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                voiceEngine?.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            voiceEngine?.release()
+        }
     }
     val isWelcomeSpeaking by (voiceEngine?.isSpeaking?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(false) })
