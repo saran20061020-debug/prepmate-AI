@@ -129,15 +129,23 @@ private fun PrepMateRoot(
     auth: FirebaseAuth = Firebase.auth
 ) {
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var pendingDisplayName by remember { mutableStateOf<String?>(null) }
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = {})
+        AuthScreen(
+            onPendingDisplayName = { name -> pendingDisplayName = name },
+            onAuthSuccess = {}
+        )
     } else {
         key(user.uid) {
+            val contactLabel = user.email?.takeIf { it.isNotBlank() } ?: user.phoneNumber
+            val resolvedName = pendingDisplayName?.takeIf { it.isNotBlank() }
+                ?: user.displayName?.takeIf { it.isNotBlank() }
+                ?: "Student"
             AuthenticatedApp(
                 currentUserId = user.uid,
-                userEmail = user.email,
-                initialDisplayName = user.displayName ?: "Student",
+                userEmail = contactLabel,
+                initialDisplayName = resolvedName,
                 settings = settings,
                 settingsStore = settingsStore
             )
